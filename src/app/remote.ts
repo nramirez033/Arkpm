@@ -168,7 +168,7 @@ export function postScript(dir: string, commands: string): string {
   return `set -eo pipefail\ncd ${sq(dir)}\nPS4='$ '\nset -x\n${commands.trim()}\n`;
 }
 
-export function pm2Script(pm2: string, verb: 'start' | 'stop' | 'restart' | 'reload' | 'delete', name: string, updateEnv = false): string {
+export function pm2Script(pm2: string, verb: 'start' | 'stop' | 'restart' | 'reload' | 'delete' | 'reset', name: string, updateEnv = false): string {
   return `${pm2} ${verb} ${sq(name)}${updateEnv && (verb === 'restart' || verb === 'reload') ? ' --update-env' : ''} 2>&1`;
 }
 

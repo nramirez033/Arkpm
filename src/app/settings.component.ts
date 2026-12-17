@@ -13,7 +13,7 @@ import { StoreService } from './store.service';
   standalone: true,
   imports: [FormsModule, IconComponent],
   template: `
-    <div class="backdrop" (mousedown)="$event.target === $event.currentTarget && closed.emit()"><div class="modal wide" role="dialog">
+    <div class="backdrop" (mousedown)="onBackdrop($event)"><div class="modal wide" role="dialog">
       <header><app-icon name="gear" /><h3>Notificaciones y segundo plano</h3><button class="btn ghost icon sm" (click)="closed.emit()" aria-label="Cerrar"><app-icon name="close" /></button></header>
       <div class="body">
         <section class="card">
@@ -93,6 +93,8 @@ export class SettingsComponent implements OnInit, OnDestroy {
   readonly closed = output<void>();
   readonly s = this.n.settings;
   private timer: ReturnType<typeof setInterval> | null = null;
+
+  onBackdrop(e: MouseEvent) { if (e.target === e.currentTarget) this.closed.emit(); }
 
   ngOnInit() { this.t.desktopGet().then((d) => this.desktop.set(d)).catch(() => { /* sin opciones de escritorio */ }); this.n.refreshStatus(); this.timer = setInterval(() => this.n.refreshStatus(), 3000); }
   ngOnDestroy() { if (this.timer) clearInterval(this.timer); }

@@ -5,7 +5,7 @@ import { Pm2NewSpec, extractJson, pm2NewScript, pm2Script } from './remote';
 import { NotifyService } from './notify.service';
 import { StoreService } from './store.service';
 
-export type Pm2Verb = 'start' | 'stop' | 'restart' | 'reload' | 'delete';
+export type Pm2Verb = 'start' | 'stop' | 'restart' | 'reload' | 'delete' | 'reset';
 
 const STATUSES: Pm2Status[] = ['online', 'stopped', 'errored', 'launching', 'stopping', 'one-launch-status'];
 

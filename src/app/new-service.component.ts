@@ -39,7 +39,7 @@ import { WorkspaceService } from './workspace.service';
     <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn sec" (click)="closed.emit()" [disabled]="busy()">Cancelar</button><button class="btn" (click)="create()" [disabled]="busy()"><app-icon name="play" [size]="16" />{{ busy() ? 'Creando…' : 'Crear e iniciar' }}</button></div>
 
     @if (picker(); as pk) {
-      <div class="backdrop" (mousedown)="$event.target === $event.currentTarget && picker.set(null)" style="z-index:110"><div class="modal" role="dialog">
+      <div class="backdrop" (mousedown)="onBackdrop($event)" style="z-index:110"><div class="modal" role="dialog">
         <header><h3>Elegir carpeta</h3><button class="btn ghost icon sm" (click)="picker.set(null)" aria-label="Cerrar"><app-icon name="close" /></button></header>
         <div class="body">
           <div class="mono small ell" style="margin-bottom:8px">{{ pk.path }}</div>
@@ -67,6 +67,7 @@ export class NewServiceComponent {
   readonly error = signal('');
   readonly picker = signal<{ path: string; dirs: string[] } | null>(null);
   readonly parentPath = parentPath; readonly join = joinPath;
+  onBackdrop(e: MouseEvent) { if (e.target === e.currentTarget) this.picker.set(null); }
 
   constructor() { this.cwd = (this.conn.home(this.ws.profileId() ?? '') || '/').replace(/\/+$/, '') + '/'; }
 

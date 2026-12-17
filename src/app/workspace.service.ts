@@ -140,7 +140,7 @@ export class WorkspaceService {
     this.busy.set(verb + ':' + name);
     try {
       await this.pm2.action(id, verb, name, updateEnv);
-      this.toast.ok({ start: 'Iniciada', stop: 'Detenida', restart: 'Reiniciada', reload: 'Recargada', delete: 'Eliminada de PM2' }[verb] + ': ' + name);
+      this.toast.ok({ start: 'Iniciada', stop: 'Detenida', restart: 'Reiniciada', reload: 'Recargada', delete: 'Eliminada de PM2', reset: 'Contador de reinicios en 0' }[verb] + ': ' + name);
     } catch (e) { this.toast.err(e); }
     finally { this.busy.set(null); await this.refresh(true); }
   }

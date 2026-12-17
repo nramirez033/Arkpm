@@ -35,7 +35,7 @@ import { WorkspaceService } from './workspace.service';
           <div class="card m"><div class="lbl">CPU</div><div class="v">{{ g.cpu }}<small>%</small></div></div>
           <div class="card m"><div class="lbl">Memoria</div><div class="v">{{ mem(g.memory) }}</div></div>
           <div class="card m"><div class="lbl">Tiempo activa</div><div class="v">{{ up() }}</div></div>
-          <div class="card m"><div class="lbl">Reinicios</div><div class="v" [class.warn]="g.procs[0].unstable > 0">{{ g.restarts }}</div>@if (g.procs[0].unstable) { <div class="small warn">{{ g.procs[0].unstable }} inestables</div> }</div>
+          <div class="card m"><div class="row"><div class="lbl grow">Reinicios</div><button class="btn ghost icon sm rs" (click)="resetRestarts()" [disabled]="!!ws.busy() || (g.restarts === 0 && !g.procs[0].unstable)" aria-label="Reiniciar el contador de reinicios" title="Reiniciar el contador de reinicios (pm2 reset): no reinicia la app"><app-icon name="rollback" [size]="15" /></button></div><div class="v" [class.warn]="g.procs[0].unstable > 0">{{ g.restarts }}</div>@if (g.procs[0].unstable) { <div class="small warn">{{ g.procs[0].unstable }} inestables</div> }</div>
         </div>
 
         @if (g.status === 'errored' || g.restarts > 10) {
@@ -93,6 +93,9 @@ export class StatusTabComponent {
   cls(s: string) { return s === 'online' ? 'ok' : s === 'partial' || s === 'launching' ? 'warn' : s === 'errored' ? 'err' : ''; }
   txt(s: string) { return ({ online: 'En línea', partial: 'Parcialmente en línea', stopped: 'Detenida', errored: 'Con error', launching: 'Iniciando', stopping: 'Deteniendo' } as Record<string, string>)[s] ?? s; }
 
+  /** «pm2 reset»: pone a cero el contador de reinicios (y de reinicios inestables) sin reiniciar la app. */
+  async resetRestarts() { const g = this.g(); if (g) await this.ws.act('reset', g.name); }
+
   async stop() {
     const g = this.g();
     if (g && await this.dialogs.confirm({ title: 'Detener la app', message: `«${g.name}» dejará de responder hasta que la inicies de nuevo.`, okText: 'Detener', danger: true })) this.ws.act('stop', g.name);
@@ -102,12 +105,14 @@ export class StatusTabComponent {
     const a = this.ws.app(), g = this.g();
     if (!a) return;
     const r = await this.dialogs.menu(a.label, [
+      { id: 'reset', label: 'Reiniciar el contador de reinicios', icon: 'rollback', disabled: !g },
       { id: 'save', label: 'Guardar la lista de PM2 (pm2 save)', icon: 'save' },
       { id: 'refresh', label: 'Actualizar ahora', icon: 'refresh' },
       { id: 'untrack', label: 'Quitar de esta lista', icon: 'close' },
       { id: 'delete', label: 'Eliminar de PM2 en el servidor', icon: 'trash', danger: true, disabled: !g },
     ]);
-    if (r === 'save') { try { await this.pm2.save(a.profileId); this.toast.ok('Lista de PM2 guardada: se restaurará al reiniciar el servidor'); } catch (e) { this.toast.err(e); } }
+    if (r === 'reset' && g) await this.resetRestarts();
+    else if (r === 'save') { try { await this.pm2.save(a.profileId); this.toast.ok('Lista de PM2 guardada: se restaurará al reiniciar el servidor'); } catch (e) { this.toast.err(e); } }
     else if (r === 'refresh') this.ws.refresh(true);
     else if (r === 'untrack') {
       if (await this.dialogs.confirm({ title: 'Quitar de la lista', message: `«${a.label}» dejará de mostrarse aquí junto con su configuración e historial. No se toca nada en el servidor.`, okText: 'Quitar' })) await this.ws.removeApp(a.id);

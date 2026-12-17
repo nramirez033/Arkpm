@@ -67,7 +67,7 @@ const SERVER_TABS: { id: ServerTab; label: string; icon: string }[] = [
     }
 
     @if (adding()) {
-      <div class="backdrop" (mousedown)="$event.target === $event.currentTarget && adding.set(false)"><div class="modal" role="dialog">
+      <div class="backdrop" (mousedown)="onBackdrop($event)"><div class="modal" role="dialog">
         <header><h3>Agregar app</h3><button class="btn ghost icon sm" (click)="adding.set(false)" aria-label="Cerrar"><app-icon name="close" /></button></header>
         <div class="body">
           <div class="seg" style="margin-bottom:14px"><button [class.on]="mode() === 'existing'" (click)="mode.set('existing')">Ya está en PM2</button><button [class.on]="mode() === 'new'" (click)="mode.set('new')">Crear servicio nuevo</button></div>
@@ -99,6 +99,8 @@ export class AppListComponent {
   private readonly dialogs = inject(DialogService);
   private readonly toast = inject(ToastService);
   readonly adding = signal(false);
+  /** Cierra el modal solo si se hace clic en el fondo. Debe devolver void: en Angular un manejador que devuelve «false» cancela la acción por defecto (aquí, el foco de los campos y el teclado). */
+  onBackdrop(e: MouseEvent) { if (e.target === e.currentTarget) this.adding.set(false); }
   readonly mode = signal<'existing' | 'new'>('existing');
   readonly fmt = fmtBytes;
   readonly serverTabs = SERVER_TABS;

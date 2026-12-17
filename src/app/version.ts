@@ -5,7 +5,7 @@ export const VERSIONS = {
     "date": "01112026"
   },
   "electron": {
-    "version": "1.0.5",
-    "date": "01112026"
+    "version": "1.0.6",
+    "date": "17122026"
   }
 } as const;

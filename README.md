@@ -55,6 +55,10 @@ Las **notas** y la **configuración de Deploy y Backup** se guardan en el servid
 * Si el usuario no puede escribir en la carpeta de la app, la pestaña lo avisa y se guarda solo en este dispositivo. Las notas y configuraciones anteriores se suben solas la primera vez.
 * Los demás usuarios necesitan acceso (lectura y escritura) a la carpeta de la app y a su carpeta `.arkpm`.
 
+## Reiniciar el contador de reinicios
+
+En la pestaña **Estado**, la tarjeta *Reinicios* tiene un botón (y hay una opción igual en el menú ⋮) que ejecuta `pm2 reset <app>`: pone a cero el contador de reinicios y el de reinicios inestables **sin reiniciar la app** (sigue en línea y con su mismo tiempo activo). El botón se desactiva cuando el contador ya está en 0. El vigilante de avisos no lo interpreta como un evento.
+
 ## Terminal y Notas (dentro de cada app)
 
 * **Terminal**: consola para escribir comandos que se ejecutan en la carpeta de la app (como el usuario SSH del perfil, con el PATH y nvm cargados: `npm`, `node`, `pm2`, `git`…). El `cd` se mantiene entre comandos, hay historial (↑/↓, se guarda por app), atajos de comandos frecuentes, **Detener** / Ctrl+C para cortar un comando largo y Ctrl+L para limpiar. Los comandos delicados (`rm -rf`, `shutdown`, `dd`…) piden confirmación. No es una shell interactiva: programas que esperan teclado (`nano`, `top`, `vim`) no funcionan (usa p. ej. `top -bn1`); la entrada estándar va vacía para que nada se cuelgue.

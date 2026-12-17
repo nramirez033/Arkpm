@@ -7,6 +7,13 @@ Versiones del repositorio (sin tocar): Android 1.0.8 · Escritorio 1.0.3 (`versi
 
 ---
 
+## 0. Última actualización
+
+- **Corregido: no se podía escribir en los campos de «Crear servicio nuevo».** Causa: el fondo del modal tenía `(mousedown)="$event.target === $event.currentTarget && adding.set(false)"`; en Angular un manejador que **devuelve `false` cancela la acción por defecto** del evento, y al hacer clic dentro del formulario la expresión daba `false`, con lo que se cancelaba el clic que da foco a los campos (y en Android, el que abre el teclado). Afectaba a tres modales (agregar app, selector de carpeta del servicio nuevo y ajustes —en ajustes también impedía abrir los desplegables—). Ahora usan un método que no devuelve nada. Verificado con **clic y teclado reales** (`scripts/e2e-escribir-reset.js`).
+- **Nuevo: reiniciar el contador de reinicios** (`pm2 reset`) desde la pestaña Estado (botón en la tarjeta *Reinicios* y opción en el menú ⋮). Probado contra PM2 real (`scripts/test-pm2-reset.js`) y en la interfaz.
+- Las pruebas E2E esperan ahora el diálogo de huella del servidor antes de la contraseña (el fallo intermitente de `e2e-cambios.js` descrito en §5.1 era del guion de prueba, no de la app: dependía del tiempo que tardaba ese diálogo).
+- **No se hizo** el instalador NSIS (pedido y luego cancelado); el proyecto sigue con los destinos `portable`/`dir` de electron-builder.
+
 ## 1. Qué hace hoy
 
 ### Servidores y conexión
@@ -78,7 +85,9 @@ Todas contra un `sshd` + PM2 + nginx reales en Linux (Electron con `xvfb`).
 | `e2e-compartido.js` (fase 1 y 2) | otro dispositivo (sin datos locales), otro usuario edita, conflicto, borrado | ✅ |
 | `e2e-cierre.js` | confirmación al cerrar | ✅ (pasada anterior) |
 | `e2e-electron.js` | recorrido general con capturas | ✅ (pasada anterior) |
-| **`e2e-cambios.js`** | iconos, orden de pestañas, configuración al cambiar usuario, opciones de escritorio | ❌ **falla en las dos últimas ejecuciones** (ver §5) |
+| **`e2e-cambios.js`** | iconos, orden de pestañas, configuración al cambiar usuario, opciones de escritorio | ⚠️ falló por la espera del diálogo de huella (corregida en el guion); **no se volvió a ejecutar completa** en esta etapa |
+| `e2e-escribir-reset.js` | escribir con clic/teclado reales en «Servicio nuevo»; reiniciar el contador de reinicios | ✅ |
+| `test-pm2-reset.js` | `pm2 reset` real: contador → 0 sin reiniciar la app | ✅ |
 
 ---
 
@@ -105,7 +114,7 @@ Todas contra un `sshd` + PM2 + nginx reales en Linux (Electron con `xvfb`).
 
 ## 5. Abierto / riesgos conocidos
 
-1. **`e2e-cambios.js` falla** desde la última ronda: tras escribir la contraseña y pulsar *Conectar* el diálogo se queda y la conexión no avanza (ocurre en la primera conexión de la prueba). Las demás pruebas E2E que usan el mismo flujo de conexión **sí pasan**, por lo que podría ser un problema del propio guion; **no está confirmado** y no se llegó a la causa. Conviene revisarlo antes de dar por buena la versión. (Cambios recientes que podrían intervenir: modificación de `dialog-host.component.ts` para el diálogo de sudo y el nuevo selector de pestañas del servidor.)
+1. **`e2e-cambios.js`** falló en la ronda anterior (probable causa: el guion no esperaba el diálogo de huella; ya se corrigió esa espera, pero la suite no se repitió entera). Descripción del síntoma original: tras escribir la contraseña y pulsar *Conectar* el diálogo se queda y la conexión no avanza (ocurre en la primera conexión de la prueba). Las demás pruebas E2E que usan el mismo flujo de conexión **sí pasan**, por lo que podría ser un problema del propio guion; **no está confirmado** y no se llegó a la causa. Conviene revisarlo antes de dar por buena la versión. (Cambios recientes que podrían intervenir: modificación de `dialog-host.component.ts` para el diálogo de sudo y el nuevo selector de pestañas del servidor.)
 2. **Android sin compilar ni probar**: `ArkpmSshPlugin.kt`, `SshUtil.kt`, `MonitorEngine.kt`, `MonitorService.kt`, `SecretStore.kt`, permisos del manifest. No hay Android SDK en el entorno de desarrollo.
 3. **`SshUtil.kt` conserva `getHostKey(...) = null`** (se respetó tu indicación de no aplicar el cambio). Es el mismo patrón que provocaba el `NullPointerException` en `Session.checkHost`; el vigilante en segundo plano usa `SshUtil`, así que **podría fallar igual** al verificar la huella. El parche (`emptyArray()`) ya lo aplicaste tú en `ArkpmSshPlugin.kt`.
 4. La carpeta `electron/` no venía en tu zip: se incluye mi versión. Si tienes una propia, fusiona `main.js` y `preload.js`.

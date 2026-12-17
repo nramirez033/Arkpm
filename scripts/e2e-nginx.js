@@ -33,8 +33,13 @@ app.whenReady().then(async () => {
     await click('Guardar', '.modal'); await expect(name, 'servidor «' + name + '» guardado');
   };
   const connect = async (name) => {
-    await click(name, '.srv, app-server-list'); await sleep(400);
-    if ((await text()).includes('Verificar servidor')) await click('Confiar y conectar');
+    await click(name, '.srv, app-server-list');
+    for (let i = 0; i < 80; i++) {   // primero puede aparecer la huella del servidor y después la contraseña
+      const t = await text();
+      if (t.includes('Verificar servidor')) { await click('Confiar y conectar'); await sleep(300); continue; }
+      if (t.includes('Contraseña de')) break;
+      await sleep(250);
+    }
     await expect('Contraseña de', 'pide contraseña'); await type('.modal input[type=password]', process.env.ARKPM_TEST_PASS || 'Test1234'); await click('Conectar', '.modal');
     await expect('Sistema y hardware', 'conectado');
   };
