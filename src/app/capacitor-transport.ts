@@ -29,6 +29,7 @@ export interface ArkpmSshPlugin {
   requestNotifPermission(): Promise<{ state: NotifyPermission }>;
   notifyBackground(): Promise<void>;
   openBatterySettings(): Promise<void>;
+  openNotifSettings(): Promise<void>;
   addListener(ev: 'stream', cb: (e: StreamEvent) => void): Promise<PluginListenerHandle>;
   addListener(ev: 'progress', cb: (e: ProgressEvent) => void): Promise<PluginListenerHandle>;
   addListener(ev: 'closed', cb: (e: { sessionId: string }) => void): Promise<PluginListenerHandle>;
@@ -79,6 +80,7 @@ export class CapacitorTransport implements SshTransport {
   async requestNotifyPermission() { return (await this.call(() => Plugin.requestNotifPermission())).state; }
   notifyBackground() { return this.call(() => Plugin.notifyBackground()); }
   openBatterySettings() { return this.call(() => Plugin.openBatterySettings()); }
+  openNotifySettings() { return this.call(() => Plugin.openNotifSettings()); }
   onNotifyClick(_cb: (e: { serverId: string; app: string | null }) => void) { return () => {}; }
 
   private listen<T>(ev: string, cb: (e: T) => void): () => void {

@@ -83,6 +83,7 @@ export interface SshTransport {
   /** Android: avisa de que la app pasó a segundo plano y sigue vigilando. */
   notifyBackground(): Promise<void>;
   openBatterySettings(): Promise<void>;
+  openNotifySettings(): Promise<void>;
   onNotifyClick(cb: (e: { serverId: string; app: string | null }) => void): () => void;
   onStream(cb: (e: StreamEvent) => void): () => void;
   onProgress(cb: (e: ProgressEvent) => void): () => void;

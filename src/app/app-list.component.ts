@@ -11,6 +11,8 @@ import { ServerInfoComponent } from './server-info.component';
 import { NginxComponent } from './nginx.component';
 import { ServerTab, WorkspaceService } from './workspace.service';
 
+type SortBy = 'added' | 'id' | 'name';
+
 const SERVER_TABS: { id: ServerTab; label: string; icon: string }[] = [
   { id: 'estado', label: 'Estado', icon: 'activity' },
   { id: 'apps', label: 'Apps', icon: 'package' },
@@ -48,12 +50,19 @@ const SERVER_TABS: { id: ServerTab; label: string; icon: string }[] = [
           <div class="empty"><app-icon name="package" [size]="40" /><div style="margin:6px 0 14px">Aún no agregaste apps de este servidor.<br>Elige entre las que ya están registradas en PM2.</div>
             <button class="btn" (click)="openAdd()" [disabled]="ws.state() !== 'connected'"><app-icon name="plus" />Agregar app de PM2</button></div>
         }
+        @if (ws.apps().length > 1) {
+          <div class="sortbar"><span class="mut small">Ordenar</span>
+            <select class="sortsel" [ngModel]="sortBy()" (ngModelChange)="setSortBy($event)" aria-label="Ordenar apps por">
+              <option value="added">Orden agregado</option><option value="id">ID de PM2</option><option value="name">Nombre</option></select>
+            <button class="btn sec icon sm" (click)="toggleDir()" [attr.aria-label]="sortDesc() ? 'Descendente' : 'Ascendente'" [title]="sortDesc() ? 'Descendente' : 'Ascendente'">{{ sortDesc() ? '↓' : '↑' }}</button>
+          </div>
+        }
         <div class="list">
-          @for (a of ws.apps(); track a.id) {
+          @for (a of sorted(); track a.id) {
             @let g = groupOf(a);
             <div class="item" [class.sel]="ws.appId() === a.id" (click)="ws.selectApp(a.id)">
               <span class="dot" [class]="dotOf(g)"></span>
-              <div class="grow"><div class="t ell">{{ a.label }}</div>
+              <div class="grow"><div class="t ell">@if (g) { <span class="pid mono" title="ID de PM2">{{ idText(g) }}</span> }{{ a.label }}</div>
                 <div class="s ell">@if (g) { {{ statusText(g) }} · {{ g.cpu }}% · {{ fmt(g.memory) }}@if (g.procs.length > 1) { · {{ g.procs.length }} inst. } } @else if (ws.state() === 'connected' && ws.lastUpdate()) { <span class="warn">No está en PM2</span> } @else { {{ a.pm2Name }} }</div></div>
               <app-icon name="chevron-right" class="mut" />
             </div>
@@ -86,6 +95,8 @@ const SERVER_TABS: { id: ServerTab; label: string; icon: string }[] = [
   styles: [`
     :host { display:flex; flex-direction:column; min-height:0; flex:1; }
     .head { display:flex; align-items:center; gap:6px; padding:10px 12px 6px; } .scroll { overflow:auto; padding:4px 8px 12px; flex:1; }
+    .sortbar { display:flex; align-items:center; gap:8px; margin:0 4px 8px; } .sortsel { width:auto; flex:1; min-height:34px; }
+    .pid { display:inline-block; margin-right:7px; padding:0 6px; border-radius:5px; background:var(--field); color:var(--mut); font-size:12px; font-weight:500; vertical-align:1px; }
     .addapp { width:calc(100% - 8px); margin:0 4px 10px; justify-content:center; }
     .bottom { display:flex; flex:none; background:var(--card); border-top:1px solid var(--line); padding-bottom:var(--sab); }
     .bottom button { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:2px; background:none; border:0; color:var(--mut); padding:8px 2px 6px; min-height:58px; cursor:pointer; font:inherit; }
@@ -108,6 +119,33 @@ export class AppListComponent {
 
   readonly available = computed(() => { const have = new Set(this.ws.apps().map((a) => a.pm2Name)); return this.ws.groups().filter((g) => !have.has(g.name)); });
   readonly stateText = computed(() => ({ connected: 'Conectado' + (this.ws.lastUpdate() ? '' : ''), connecting: 'Conectando…', error: 'Error de conexión', disconnected: 'Desconectado' })[this.ws.state()]);
+
+  // ---- orden de la lista (se recuerda entre sesiones) ----
+  readonly sortBy = signal<SortBy>(this.ws.store.getSetting<SortBy>('appSortBy', 'added'));
+  readonly sortDesc = signal<boolean>(this.ws.store.getSetting<boolean>('appSortDesc', false));
+  setSortBy(v: SortBy) { this.sortBy.set(v); this.ws.store.setSetting('appSortBy', v); }
+  toggleDir() { this.sortDesc.update((d) => !d); this.ws.store.setSetting('appSortDesc', this.sortDesc()); }
+
+  /** ID original de PM2 (pm_id); en cluster, el menor de sus instancias. null si la app no está en PM2. */
+  pmIdOf(a: TrackedApp): number | null { const g = this.groupOf(a); return g && g.procs.length ? Math.min(...g.procs.map((p) => p.pmId)) : null; }
+  idText(g: Pm2Group) { if (!g.procs.length) return ''; const ids = g.procs.map((p) => p.pmId), lo = Math.min(...ids), hi = Math.max(...ids); return lo === hi ? '#' + lo : `#${lo}–${hi}`; }
+
+  readonly sorted = computed(() => {
+    const list = [...this.ws.apps()], by = this.sortBy(), dir = this.sortDesc() ? -1 : 1;
+    const byName = (a: TrackedApp, b: TrackedApp) => a.label.localeCompare(b.label, 'es', { numeric: true, sensitivity: 'base' });
+    if (by === 'name') list.sort((a, b) => dir * byName(a, b));
+    else if (by === 'id') {
+      this.ws.groups();   // dependencia: se reordena al actualizarse PM2
+      list.sort((a, b) => {
+        const x = this.pmIdOf(a), y = this.pmIdOf(b);
+        if (x === null && y === null) return byName(a, b);
+        if (x === null) return 1;   // las que no están en PM2 van siempre al final
+        if (y === null) return -1;
+        return dir * (x - y) || byName(a, b);
+      });
+    } else if (dir < 0) list.reverse();
+    return list;
+  });
 
   groupOf(a: TrackedApp): Pm2Group | undefined { return this.ws.groups().find((g) => g.name === a.pm2Name); }
   dotOf(g?: Pm2Group) { return !g ? '' : g.status === 'online' ? 'ok' : g.status === 'partial' || g.status === 'launching' ? 'warn' : g.status === 'errored' ? 'err' : ''; }

@@ -18,7 +18,8 @@ import { StoreService } from './store.service';
       <div class="body">
         <section class="card">
           <label class="chk big"><input type="checkbox" [checked]="s().enabled" (change)="toggle($event, 'enabled')" /><span><b>Avisarme de lo que pasa en mis servidores</b><br><span class="mut small">Notificación del sistema cuando un servicio se inicia, se detiene o falla, o cuando se pierde la conexión.</span></span></label>
-          @if (n.permission() === 'denied') { <div class="banner err" style="margin-top:10px"><app-icon name="alert" /><div>El sistema bloquea las notificaciones de Arkpm. Actívalas en los ajustes {{ layout.platform === 'android' ? 'del teléfono (Aplicaciones → Arkpm → Notificaciones)' : 'de Windows (Sistema → Notificaciones)' }} y vuelve a activar esta opción.</div></div> }
+          @if (n.permission() === 'denied') { <div class="banner err" style="margin-top:10px"><app-icon name="alert" /><div>El sistema bloquea las notificaciones de Arkpm. Actívalas en los ajustes {{ layout.platform === 'android' ? 'del teléfono (Aplicaciones → Arkpm → Notificaciones)' : 'de Windows (Sistema → Notificaciones)' }} y vuelve a activar esta opción.
+            @if (layout.platform === 'android') { <div style="margin-top:8px"><button class="btn sm" (click)="openNotifSettings()">Abrir ajustes de notificaciones</button></div> }</div></div> }
           @if (s().enabled) {
             <div class="sub">
               <div class="lbl">Avisar cuando…</div>
@@ -124,5 +125,6 @@ export class SettingsComponent implements OnInit, OnDestroy {
     await this.store.setSetting('confirmExit', on);
   }
 
+  async openNotifSettings() { try { await this.n.notifySettings(); } catch (e) { this.toast.err(e); } }
   async test() { try { await this.n.test(); } catch (e) { this.toast.err(e); } }
 }

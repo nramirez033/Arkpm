@@ -4,6 +4,7 @@ import { DialogService, ToastService } from './dialog.service';
 import { fmtBytes, fmtUptime } from './format';
 import { IconComponent } from './icon.component';
 import { Pm2Service } from './pm2.service';
+import { pm2NameError } from './remote';
 import { WorkspaceService } from './workspace.service';
 
 @Component({
@@ -21,6 +22,7 @@ import { WorkspaceService } from './workspace.service';
           <div class="row wrapr" style="gap:12px">
             <span class="badge" [class]="'badge ' + cls(g.status)"><span class="dot" [class]="cls(g.status)"></span>{{ txt(g.status) }}</span>
             <span class="mut small">PM2: <b class="mono">{{ g.name }}</b></span>
+            <button class="btn ghost icon sm" (click)="renamePm2()" [disabled]="!!ws.busy()" aria-label="Cambiar el nombre en PM2" title="Cambiar el nombre en PM2"><app-icon name="edit" [size]="15" /></button>
             <span class="grow"></span>
             <button class="btn icon" (click)="ws.act('start', g.name)" [disabled]="!!ws.busy() || g.status === 'online'" aria-label="Iniciar" title="Iniciar"><app-icon name="play" [size]="18" /></button>
             <button class="btn sec icon" (click)="stop()" [disabled]="!!ws.busy() || g.status === 'stopped'" aria-label="Detener" title="Detener"><app-icon name="stop" [size]="18" /></button>
@@ -68,6 +70,12 @@ import { WorkspaceService } from './workspace.service';
 
       <div class="card"><h3>Ajustes de esta app</h3>
         <div class="field"><label>Nombre que se muestra</label><input [ngModel]="ws.app()?.label" (change)="rename($any($event.target).value)" /></div>
+        @if (g(); as g) {
+          <div class="field"><label>Nombre en PM2</label>
+            <div class="row"><input class="mono" #pm2n [value]="g.name" (keydown.enter)="renamePm2(pm2n.value)" autocapitalize="off" autocomplete="off" />
+              <button class="btn sec" (click)="renamePm2(pm2n.value)" [disabled]="!!ws.busy() || pm2n.value.trim() === g.name">Cambiar</button></div>
+            <div class="hint">Es el nombre del proceso que muestra <code>pm2 list</code>. PM2 no permite renombrar en caliente: se hace con <code>pm2 restart --name</code>, así que la app se reinicia. «Nombre que se muestra» (arriba) solo cambia cómo se ve en Arkpm.</div></div>
+        }
         <div class="field"><label>Carpeta en el servidor</label>
           <div class="row"><input class="mono" [ngModel]="ws.app()?.dir" (change)="setDir($any($event.target).value)" [placeholder]="g()?.cwd || '/home/usuario/mi-app'" />
             @if (ws.app()?.dir) { <button class="btn sec" (click)="setDir('')">Usar la de PM2</button> }</div>
@@ -119,6 +127,25 @@ export class StatusTabComponent {
     } else if (r === 'delete' && g) {
       if (await this.dialogs.confirm({ title: 'Eliminar de PM2', message: `Se ejecutará «pm2 delete ${g.name}»: el proceso se detiene y deja de estar registrado en PM2. Los archivos de la app NO se borran.`, okText: 'Eliminar de PM2', danger: true })) { await this.ws.act('delete', g.name); await this.ws.removeApp(a.id); }
     }
+  }
+
+  /** Cambia el nombre del proceso en PM2. Sin argumento, lo pregunta en un cuadro de diálogo. */
+  async renamePm2(value?: string) {
+    const g = this.g();
+    if (!g || this.ws.busy()) return;
+    const raw = value ?? await this.dialogs.input({ title: 'Cambiar el nombre en PM2', label: 'Nombre nuevo del proceso', value: g.name, okText: 'Continuar' });
+    if (raw === null) return;
+    const name = raw.trim();
+    if (name === g.name) return;
+    const bad = pm2NameError(name);
+    if (bad) { this.toast.show(bad, 'err'); return; }
+    if (this.ws.groups().some((x) => x.name === name)) { this.toast.show(`Ya existe un proceso llamado «${name}» en PM2.`, 'err'); return; }
+    const ok = await this.dialogs.confirm({
+      title: 'Cambiar el nombre en PM2', okText: 'Cambiar nombre', danger: g.status === 'online' || g.status === 'partial',
+      message: `«${g.name}» pasará a llamarse «${name}». PM2 lo hace reiniciando la app (breve corte del servicio${g.procs.length > 1 ? ', todas sus instancias' : ''}).`,
+      details: ['Se ejecuta: pm2 restart ' + g.name + ' --name ' + name, 'Luego pm2 save, para que el nombre se conserve al reiniciar el servidor', 'En Arkpm se conservan la configuración, las notas y las copias de la app'],
+    });
+    if (ok) await this.ws.renamePm2(name);
   }
 
   async rename(v: string) { const t = v.trim(); if (t) await this.ws.updateApp({ label: t }); }

@@ -34,10 +34,18 @@ type Kind = 'archive' | 'files' | 'folder';
             @case ('folder') { Se suben todos los archivos de la carpeta (menos los que ignores abajo), respetando su estructura. }
           }
         </div>
-        <div class="row wrapr">
-          <button class="btn" (click)="pick()" [disabled]="busy()"><app-icon [name]="kind() === 'folder' ? 'folder' : 'file'" />{{ source() ? 'Cambiar selección' : 'Elegir…' }}</button>
-          @if (source(); as s) { <span class="grow ell"><b>{{ label(s) }}</b> <span class="mut">· {{ size(bytes(s)) }}{{ s.kind === 'folder' ? ' · ' + s.files.length + ' archivos' : '' }}</span></span>
-            <button class="btn ghost icon sm" (click)="source.set(null)" aria-label="Quitar"><app-icon name="close" /></button> }
+        <div class="dz" [class.drag]="dragging()" [class.has]="!!source()" [class.dis]="busy()" role="button" tabindex="0"
+          (click)="pick()" (keydown.enter)="pick()" (keydown.space)="$event.preventDefault(); pick()"
+          (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
+          <app-icon [name]="source() ? (kind() === 'folder' ? 'folder' : 'file') : 'upload'" [size]="30" />
+          @if (source(); as s) {
+            <div class="dz-main"><b>{{ label(s) }}</b> <span class="mut">· {{ size(bytes(s)) }}{{ s.kind === 'folder' ? ' · ' + s.files.length + ' archivos' : '' }}</span></div>
+            <div class="dz-sub">{{ canDrop ? 'Suelta otro aquí o haz clic para cambiar la selección' : 'Toca para cambiar la selección' }}</div>
+            <button class="btn ghost icon sm dz-x" (click)="$event.stopPropagation(); source.set(null)" [disabled]="busy()" aria-label="Quitar"><app-icon name="close" /></button>
+          } @else {
+            <div class="dz-main">{{ canDrop ? 'Arrastra aquí ' + noun() + ' o haz clic para elegir' : 'Toca para elegir ' + noun() }}</div>
+            <div class="dz-sub">{{ kind() === 'archive' ? '.zip, .tar.gz, .tgz o .tar' : kind() === 'files' ? 'Uno o varios archivos' : 'Se sube todo su contenido' }}</div>
+          }
         </div>
         @if (kind() === 'folder') {
           <div class="field" style="margin-top:12px"><label>No subir (una regla por línea)</label>
@@ -94,7 +102,15 @@ type Kind = 'archive' | 'files' | 'folder';
         </div>
       }
     </div>`,
-  styles: [`.wrap { display:flex; flex-direction:column; gap:12px; max-width:860px; } .hrow { padding:8px 0; border-bottom:1px solid var(--line); } .hrow:last-child { border:0; }`],
+  styles: [`
+    .dz { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; text-align:center; min-height:120px; padding:18px 44px; border:2px dashed var(--line); border-radius:12px; background:var(--field); color:var(--mut); cursor:pointer; outline:none; transition:border-color .12s, background .12s, color .12s; }
+    .dz:hover, .dz:focus-visible { border-color:var(--acc); color:var(--txt); }
+    .dz.drag { border-color:var(--acc2); background:color-mix(in srgb, var(--acc) 14%, var(--field)); color:var(--txt); }
+    .dz.has { border-style:solid; border-color:var(--acc); color:var(--txt); }
+    .dz.dis { opacity:.55; pointer-events:none; }
+    .dz-main { color:var(--txt); font-size:15px; word-break:break-all; } .dz-sub { font-size:12px; color:var(--mut); }
+    .dz-x { position:absolute; top:8px; right:8px; }
+    .wrap { display:flex; flex-direction:column; gap:12px; max-width:860px; } .hrow { padding:8px 0; border-bottom:1px solid var(--line); } .hrow:last-child { border:0; }`],
 })
 export class DeployTabComponent {
   readonly ws = inject(WorkspaceService);
@@ -118,21 +134,72 @@ export class DeployTabComponent {
 
   setKind(k: Kind) { this.kind.set(k); this.source.set(null); }
 
+  // ---- dropzone (arrastrar y soltar solo en escritorio; en Android la zona se toca para elegir) ----
+  readonly canDrop = typeof window !== 'undefined' && !!window.electronAPI?.pathForFile;
+  readonly dragging = signal(false);
+  readonly noun = computed(() => (this.kind() === 'archive' ? 'el paquete' : this.kind() === 'files' ? 'los archivos' : 'la carpeta'));
+
+  private hasFiles(e: DragEvent) { return !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files'); }
+  onDragOver(e: DragEvent) {
+    if (!this.canDrop || this.busy() || !this.hasFiles(e)) return;
+    e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; this.dragging.set(true);
+  }
+  onDragLeave(e: DragEvent) {
+    const el = e.currentTarget as HTMLElement;
+    if (!e.relatedTarget || !el.contains(e.relatedTarget as Node)) this.dragging.set(false);
+  }
+  async onDrop(e: DragEvent) {
+    e.preventDefault(); this.dragging.set(false);
+    const dt = e.dataTransfer;
+    if (!this.canDrop || this.busy() || !dt) return;
+    // todo lo que depende del DataTransfer se lee ANTES de cualquier await (después queda vacío)
+    const items = Array.from(dt.items);
+    const dropped = Array.from(dt.files).map((f, i) => ({
+      ref: window.electronAPI.pathForFile(f) as string, name: f.name, size: f.size,
+      dir: !!items[i]?.webkitGetAsEntry?.()?.isDirectory,
+    })).filter((d) => d.ref);
+    if (!dropped.length) return;
+    try {
+      const dirs = dropped.filter((d) => d.dir), files = dropped.filter((d) => !d.dir);
+      switch (this.kind()) {
+        case 'folder': {
+          if (dirs.length !== 1 || files.length) { this.toast.show('Suelta una sola carpeta', 'err'); return; }
+          await this.useFolder(dirs[0].ref, dirs[0].name); break;
+        }
+        case 'archive': {
+          if (dirs.length || files.length !== 1) { this.toast.show('Suelta un solo archivo .zip, .tar.gz, .tgz o .tar', 'err'); return; }
+          this.useFiles(files); break;
+        }
+        default: {
+          if (dirs.length) { this.toast.show('Las carpetas se suben con la opción «Carpeta»', 'err'); return; }
+          this.useFiles(files);
+        }
+      }
+    } catch (err) { this.toast.err(err); }
+  }
+
+  private async useFolder(root: string, name: string) {
+    const files = await this.conn.walkLocal(root, this.cfg().ignoreLocal);
+    if (!files.length) { this.toast.show('La carpeta no tiene archivos (o todo está ignorado)', 'err'); return; }
+    this.source.set({ kind: 'folder', root, name, files });
+  }
+  private useFiles(files: { ref: string; name: string; size: number }[]) {
+    if (this.kind() === 'archive') {
+      if (!isArchiveName(files[0].name)) { this.toast.show('Elige un archivo .zip, .tar.gz, .tgz o .tar', 'err'); return; }
+      this.source.set({ kind: 'archive', file: files[0] });
+    } else this.source.set({ kind: 'files', files });
+  }
+
   async pick() {
     try {
       if (this.kind() === 'folder') {
         const f = await this.conn.pickFolder();
         if (!f) return;
-        const files = await this.conn.walkLocal(f.root, this.cfg().ignoreLocal);
-        if (!files.length) { this.toast.show('La carpeta no tiene archivos (o todo está ignorado)', 'err'); return; }
-        this.source.set({ kind: 'folder', root: f.root, name: f.name, files });
+        await this.useFolder(f.root, f.name);
       } else {
         const files = await this.conn.pickFiles({ multi: this.kind() === 'files' });
         if (!files.length) return;
-        if (this.kind() === 'archive') {
-          if (!isArchiveName(files[0].name)) { this.toast.show('Elige un archivo .zip, .tar.gz, .tgz o .tar', 'err'); return; }
-          this.source.set({ kind: 'archive', file: files[0] });
-        } else this.source.set({ kind: 'files', files });
+        this.useFiles(files);
       }
     } catch (e) { this.toast.err(e); }
   }

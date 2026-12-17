@@ -13,6 +13,12 @@ export class BackupService {
   private readonly store = inject(StoreService);
 
   serverDir(app: TrackedApp) { return `${arkDir(this.conn.home(app.profileId))}/backups/${safeName(app.pm2Name)}`; }
+  /** Tras renombrar la app en PM2, las copias que quedaron en el servidor pasan a la carpeta con el nombre nuevo. */
+  async moveServerDir(app: TrackedApp, newName: string) {
+    const from = this.serverDir(app), to = this.serverDir({ ...app, pm2Name: newName });
+    if (from === to) return;
+    await this.conn.run(app.profileId, `if [ -d ${sq(from)} ] && [ ! -e ${sq(to)} ]; then mv ${sq(from)} ${sq(to)}; fi`).catch(() => { /* no crítico */ });
+  }
   private tmpDir(app: TrackedApp) { return `${arkDir(this.conn.home(app.profileId))}/tmp`; }
 
   spec(app: TrackedApp, dir: string): TarSpec {

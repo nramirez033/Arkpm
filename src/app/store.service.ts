@@ -132,6 +132,23 @@ export class StoreService {
     this.cfgs.update((c) => ({ ...c, [k]: a.config }));
     this.rawApps.update((l) => (l.some((x) => x.id === a.id) ? l.map((x) => (x.id === a.id ? a : x)) : [...l, a]));
   }
+  /**
+   * La app cambió de nombre en PM2: se mueven al nombre nuevo su configuración compartida, sus notas y el estado de
+   * sincronización (todo se identifica por «servidor + nombre en PM2»). El id y la etiqueta de la app no cambian.
+   */
+  async renameApp(a: TrackedApp, newName: string) {
+    await this.ready;
+    const oldKey = this.cfgKey(a.profileId, a.pm2Name), newKey = this.cfgKey(a.profileId, newName);
+    const config = this.cfgs()[oldKey] ?? a.config;
+    await this.saveApp({ ...a, pm2Name: newName, config });          // escribe la configuración con la clave nueva
+    if (oldKey === newKey) return;
+    for (const n of this.notes().filter((x) => x.key === oldKey)) await this.saveNote({ ...n, key: newKey });
+    await this.setSyncMeta(newKey, this.getSyncMeta(oldKey));
+    if (!this.rawApps().some((x) => this.cfgKey(x.profileId, x.pm2Name) === oldKey)) {   // nadie más usa el nombre viejo
+      await this.be.del('appcfg', oldKey);
+      this.cfgs.update((c) => { const n = { ...c }; delete n[oldKey]; return n; });
+    }
+  }
   async deleteApp(id: string) {
     await this.ready;
     await this.be.del('app', id);

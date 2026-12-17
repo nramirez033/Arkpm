@@ -172,6 +172,20 @@ export function pm2Script(pm2: string, verb: 'start' | 'stop' | 'restart' | 'rel
   return `${pm2} ${verb} ${sq(name)}${updateEnv && (verb === 'restart' || verb === 'reload') ? ' --update-env' : ''} 2>&1`;
 }
 
+/** PM2 no tiene «rename»: el nombre se cambia con «pm2 restart <nombre> --name <nuevo>» (reinicia la app). */
+export function pm2RenameScript(pm2: string, oldName: string, newName: string): string {
+  return `${pm2} restart ${sq(oldName)} --name ${sq(newName)} 2>&1`;
+}
+
+/** Valida un nombre de proceso de PM2. Devuelve el motivo si no sirve, o '' si está bien. */
+export function pm2NameError(name: string): string {
+  if (!name) return 'Escribe un nombre.';
+  if (name.length > 64) return 'El nombre es demasiado largo (máximo 64 caracteres).';
+  if (/^\d+$/.test(name) || ['all', 'ALL'].includes(name)) return 'Ese nombre se confundiría con un id de PM2 o con «all».';
+  if (!/^[A-Za-z0-9[][A-Za-z0-9._@:+[\] -]*$/.test(name) || /\s$/.test(name)) return 'Usa letras, números, espacios y . _ - @ : + [ ] (sin espacios al final ni empezar con símbolos).';
+  return '';
+}
+
 // ------------------------------------------------------------------ PM2 jlist
 /** `pm2 jlist` puede ir precedido de avisos («[PM2] Spawning PM2 daemon…»): se toma la línea que es el JSON. */
 export function extractJson(out: string): any[] {

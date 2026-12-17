@@ -89,6 +89,8 @@ export class AppComponent implements OnInit {
     if (this.layout.platform === 'android') {
       try { await App.addListener('backButton', () => this.onBack()); } catch { /* sin plugin */ }
     }
+    // la interfaz ya está lista: Electron cierra la ventana de carga y muestra la principal
+    setTimeout(() => { try { window.electronAPI?.appReady?.(); } catch { /* sin Electron */ } }, 60);
   }
 
   // recuerda el último servidor elegido

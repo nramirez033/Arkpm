@@ -1,4 +1,5 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
+import { BackupService } from './backup.service';
 import { ConnectionService } from './connection.service';
 import { AppConfig, AppNote, DEFAULT_CONFIG, Pm2Group, TrackedApp, uid } from './models';
 import { SharedDataService, mergeShared, normalizeShared, stripDevice } from './shared-data.service';
@@ -21,6 +22,7 @@ export class WorkspaceService {
   private readonly pm2 = inject(Pm2Service);
   private readonly toast = inject(ToastService);
   private readonly shared = inject(SharedDataService);
+  private readonly backups = inject(BackupService);
 
   readonly profileId = signal<string | null>(null);
   readonly appId = signal<string | null>(null);
@@ -153,6 +155,20 @@ export class WorkspaceService {
     const a: TrackedApp = { id: uid(), profileId: id, pm2Name: g.name, label: label?.trim() || g.name, dir: '', config: this.store.sharedConfigFor(id, g.name) ?? DEFAULT_CONFIG(), createdAt: Date.now() };
     await this.store.saveApp(a);
     return a;
+  }
+  /** Cambia el nombre del proceso en PM2 y actualiza todo lo que Arkpm guarda con ese nombre. */
+  async renamePm2(newName: string, save = true): Promise<boolean> {
+    const a = this.app(), id = this.profileId();
+    if (!a || !id) return false;
+    this.busy.set('rename:' + a.pm2Name);
+    try {
+      await this.pm2.rename(id, a.pm2Name, newName, save);
+      await this.backups.moveServerDir(a, newName);
+      await this.store.renameApp(a, newName);
+      this.toast.ok(`Renombrada en PM2: ${a.pm2Name} → ${newName}`);
+      return true;
+    } catch (e) { this.toast.err(e); return false; }
+    finally { this.busy.set(null); await this.refresh(true); }
   }
   async updateApp(patch: Partial<Omit<TrackedApp, 'id' | 'profileId'>>) {
     const a = this.app();

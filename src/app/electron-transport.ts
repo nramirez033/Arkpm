@@ -42,6 +42,7 @@ export class ElectronTransport implements SshTransport {
   requestNotifyPermission() { return this.notifyPermission(); }
   async notifyBackground() { /* en escritorio el aviso lo da el proceso principal al ocultar la ventana */ }
   async openBatterySettings() { /* no aplica */ }
+  async openNotifySettings() { /* no aplica: en Windows se cambian desde Configuración */ }
   onNotifyClick(cb: (e: { serverId: string; app: string | null }) => void) { return this.api.onNotifyClick(cb); }
 
   onStream(cb: (e: StreamEvent) => void) { return this.api.onSshStream((streamId: string, kind: 'data' | 'close', payload: any) => cb(kind === 'data' ? { streamId, kind, data: payload } : { streamId, kind, code: payload })); }

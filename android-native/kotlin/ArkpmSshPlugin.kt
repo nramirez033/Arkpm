@@ -1259,10 +1259,11 @@ class ArkpmSshPlugin : Plugin() {
     private fun notifState(): String {
         if (Build.VERSION.SDK_INT < 33) return "granted"
 
+        // «prompt» solo si nunca se pidió; si el usuario ya la negó (aunque Android aún deje volver a preguntar) cuenta como denegada
         return when (getPermissionState("notifications")) {
             PermissionState.GRANTED -> "granted"
-            PermissionState.DENIED -> "denied"
-            else -> "prompt"
+            PermissionState.PROMPT -> "prompt"
+            else -> "denied"
         }
     }
 
@@ -1288,9 +1289,26 @@ class ArkpmSshPlugin : Plugin() {
 
     @PermissionCallback
     private fun notifPermResult(call: PluginCall) {
+        // tras pedirla solo hay dos resultados posibles: concedida o denegada
+        val granted = notifState() == "granted"
         call.resolve(
-            JSObject().put("state", notifState())
+            JSObject().put("state", if (granted) "granted" else "denied")
         )
+    }
+
+    /** Abre los ajustes de notificaciones de Arkpm en Android (cuando el permiso fue denegado y el sistema ya no pregunta). */
+    @PluginMethod
+    fun openNotifSettings(call: PluginCall) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            call.resolve()
+        } catch (e: Throwable) {
+            call.reject("No se pudieron abrir los ajustes de notificaciones")
+        }
     }
 
     /**

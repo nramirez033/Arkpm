@@ -8,14 +8,24 @@ const { Monitor } = require('./monitor');
 
 app.setAppUserModelId('com.ark.arkpm');   // necesario para las notificaciones de Windows
 
-// Datos portables: todo (arkpm.db, secretos, caché de Chromium) vive en «data» junto al ejecutable.
-const baseDir = process.env.PORTABLE_EXECUTABLE_DIR || (app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..'));
-try {
-  const dataRoot = path.join(baseDir, 'data');
-  fs.mkdirSync(dataRoot, { recursive: true });
-  app.setPath('userData', dataRoot);
-  app.setPath('sessionData', path.join(dataRoot, 'session'));
-} catch (e) { console.warn('No se pudo usar la carpeta junto al ejecutable; se usa la predeterminada:', e.message); }
+// Datos: en la versión portable (y en desarrollo) todo vive en «data» junto al ejecutable. Instalada con setup.exe NO se hace así:
+// la carpeta de instalación se borra al actualizar/desinstalar, y con ella la base de datos y los secretos. Ahí se usa %APPDATA%.
+const portableDir = process.env.PORTABLE_EXECUTABLE_DIR;
+const baseDir = portableDir || (app.isPackaged ? path.dirname(process.execPath) : path.join(__dirname, '..'));
+if (portableDir || !app.isPackaged) {
+  try {
+    const dataRoot = path.join(baseDir, 'data');
+    fs.mkdirSync(dataRoot, { recursive: true });
+    app.setPath('userData', dataRoot);
+    app.setPath('sessionData', path.join(dataRoot, 'session'));
+  } catch (e) { console.warn('No se pudo usar la carpeta junto al ejecutable; se usa la predeterminada:', e.message); }
+} else {
+  // versiones instaladas antiguas guardaban «data» dentro de la carpeta de instalación: se copia a %APPDATA% una sola vez
+  try {
+    const legacy = path.join(path.dirname(process.execPath), 'data'), target = app.getPath('userData');
+    if (fs.existsSync(path.join(legacy, 'arkpm.db')) && !fs.existsSync(path.join(target, 'arkpm.db'))) fs.cpSync(legacy, target, { recursive: true });
+  } catch (e) { console.warn('No se pudieron migrar los datos anteriores:', e.message); }
+}
 
 let win = null;
 let db = null;
@@ -24,6 +34,13 @@ let ssh = null;
 let monitor = null;
 let tray = null;
 let quitting = false;
+let splash = null;          // ventana de carga
+let splashShownAt = 0;
+let mainReady = true;       // false mientras la ventana principal está cargando
+let winHidden = false;      // la ventana principal debe quedar oculta (inicio en segundo plano)
+let readyTimer = null;
+const SPLASH_MIN_MS = 700;  // evita el parpadeo si la app arranca muy rápido
+const READY_TIMEOUT_MS = 25000;
 
 // ---- opciones de escritorio (inicio con el sistema, inicio oculto, minimizar a segundo plano) ----
 let desktop = { autoStart: false, startHidden: false, minimizeToBackground: false, confirmClose: true };
@@ -95,7 +112,39 @@ async function askBeforeClosing() {
   } finally { asking = false; }
 }
 
+/** Ventana de carga: sin marco, centrada, se muestra antes de abrir la base de datos y la interfaz. */
+function createSplash() {
+  return new Promise((resolve) => {
+    splash = new BrowserWindow({
+      width: 380, height: 260, frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+      alwaysOnTop: true, center: true, show: false, skipTaskbar: true, backgroundColor: '#161717', icon: findIcon(),
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    splash.setMenu(null);
+    splash.once('ready-to-show', () => { if (splash && !splash.isDestroyed()) { splash.show(); splashShownAt = Date.now(); } });
+    splash.webContents.once('did-finish-load', () => setTimeout(resolve, 80));   // deja que se pinte antes del trabajo síncrono (SQLite)
+    splash.on('closed', () => { splash = null; });
+    splash.loadFile(path.join(__dirname, 'splash.html'), { query: { v: app.getVersion() } }).catch(() => resolve());
+    setTimeout(resolve, 2000);   // por si algo impide la carga: no bloquear el arranque
+  });
+}
+
+const closeSplash = () => { if (splash && !splash.isDestroyed()) splash.close(); splash = null; };
+
+/** La interfaz terminó de iniciar: se muestra la ventana principal y se cierra la de carga. */
+function finishStartup() {
+  if (mainReady) return;
+  mainReady = true;
+  clearTimeout(readyTimer);
+  const wait = splash ? Math.max(0, SPLASH_MIN_MS - (Date.now() - splashShownAt)) : 0;
+  setTimeout(() => {
+    if (win && !win.isDestroyed() && !winHidden) { win.show(); win.focus(); }
+    closeSplash();
+  }, wait);
+}
+
 function showWindow() {
+  if (!mainReady) return;   // todavía cargando: la ventana principal aparecerá sola al terminar
   if (!win) { createWindow(); return; }
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
@@ -205,14 +254,17 @@ function registerIpc() {
   ipcMain.handle('win:close', () => win && win.close());
   ipcMain.handle('win:isMax', () => !!win && win.isMaximized());
   ipcMain.handle('app:platform', () => process.platform);
+  ipcMain.handle('app:ready', () => { finishStartup(); return true; });
 }
 
-function createWindow() {
+function createWindow(hidden = false) {
   Menu.setApplicationMenu(null);
   const isWin = process.platform === 'win32';
-  const startHidden = desktop.startHidden || process.argv.includes('--hidden');
+  const startHidden = hidden;
+  winHidden = startHidden;
+  mainReady = false;
   win = new BrowserWindow({
-    show: !startHidden,
+    show: false,   // se muestra en finishStartup() cuando la interfaz ya inició
     width: 1200, height: 780, minWidth: 820, minHeight: 560,
     backgroundColor: '#161717', autoHideMenuBar: true, icon: findIcon(),
     // Windows 11: botones nativos de la ventana (con diseños de ajuste al pasar sobre «maximizar») sobre nuestra barra
@@ -246,6 +298,9 @@ function createWindow() {
   win.on('closed', () => { win = null; });
   const sendState = () => { if (win && !win.isDestroyed()) win.webContents.send('win:state', { maximized: win.isMaximized() }); };
   win.on('maximize', sendState); win.on('unmaximize', sendState);
+  // si la interfaz no avisa (error de carga, etc.) la ventana se muestra igual para no dejar la app «colgada»
+  readyTimer = setTimeout(finishStartup, READY_TIMEOUT_MS);
+  win.webContents.once('did-fail-load', () => finishStartup());
   const devUrl = process.env.NG_DEV_URL;
   if (devUrl) win.loadURL(devUrl);
   else win.loadFile(path.join(__dirname, '..', 'dist', 'app', 'browser', 'index.html'));
@@ -254,7 +309,12 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => showWindow());
-  app.whenReady().then(() => { loadDesktop(); applyLoginItem(); initDb(); registerIpc(); createWindow(); });
+  app.whenReady().then(async () => {
+  loadDesktop();
+  const startHidden = desktop.startHidden || process.argv.includes('--hidden');
+  if (!startHidden) await createSplash();   // la ventana de carga sale primero, antes del trabajo pesado
+  applyLoginItem(); initDb(); registerIpc(); createWindow(startHidden);
+});
 }
 // ---- salida: al cerrar de verdad no debe quedar NADA corriendo (ventana, bandeja, vigilante, sesiones SSH, procesos hijos) ----
 let forceExit = null;

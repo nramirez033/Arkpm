@@ -43,6 +43,7 @@ export class NotifyService {
     });
     if (this.t.kind === 'android') {
       App.addListener('appStateChange', ({ isActive }) => {
+        if (isActive) this.t.notifyPermission().then((p) => this.permission.set(p)).catch(() => { /* nada */ });   // por si lo cambió en los ajustes del teléfono
         const s = this.settings();
         if (!isActive && s.enabled && s.background && Date.now() - this.lastBgNotice > 10 * 60 * 1000) { this.lastBgNotice = Date.now(); this.t.notifyBackground().catch(() => { /* nada */ }); }
       }).catch(() => { /* sin plugin */ });
@@ -72,8 +73,9 @@ export class NotifyService {
     const cur = this.settings();
     const next: NotifSettings = { ...cur, ...patch, events: { ...cur.events, ...(patch.events ?? {}) } };
     if (patch.enabled && !cur.enabled) {
+      // al activar los avisos se pide el permiso de notificaciones del sistema (Android 13+: diálogo de Android)
       this.permission.set(await this.t.requestNotifyPermission().catch(() => 'denied'));
-      if (this.permission() === 'denied') next.enabled = false;   // sin permiso del sistema no tiene sentido activarlo
+      if (this.permission() !== 'granted') next.enabled = false;   // sin permiso del sistema no tiene sentido activarlo
     }
     if (!next.enabled) next.background = false;
     this.settings.set(next);
@@ -89,6 +91,7 @@ export class NotifyService {
   async refreshStatus() { this.status.set(await this.t.monitorStatus().catch(() => [])); }
   test() { return this.t.notifyTest(); }
   batterySettings() { return this.t.openBatterySettings(); }
+  notifySettings() { return this.t.openNotifySettings(); }
   onClick(cb: (e: { serverId: string; app: string | null }) => void) { return this.t.onNotifyClick(cb); }
 
   /** La app acaba de actuar sobre este servicio (iniciar/detener/reiniciar/crear): el vigilante no debe avisar de ello. */

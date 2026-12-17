@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 const on = (ch) => (cb) => { const h = (_e, ...a) => cb(...a); ipcRenderer.on(ch, h); return () => ipcRenderer.removeListener(ch, h); };
 
@@ -16,5 +16,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   desktopGet: inv('desktop:get'), desktopSet: inv('desktop:set'),
   notifyTest: inv('notify:test'), notifyPermission: inv('notify:permission'), onNotifyClick: on('notify:click'),
   winMinimize: inv('win:minimize'), winToggleMax: inv('win:toggleMax'), winClose: inv('win:close'), winIsMax: inv('win:isMax'),
-  onWinState: on('win:state'), platform: inv('app:platform'),
+  onWinState: on('win:state'), platform: inv('app:platform'), appReady: inv('app:ready'),
+  pathForFile: (f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } },   // arrastrar y soltar (Electron ≥ 32 ya no expone File.path)
 });

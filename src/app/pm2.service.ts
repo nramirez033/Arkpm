@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { ConnectionService } from './connection.service';
 import { Pm2Group, Pm2Proc, Pm2Status, ServerProfile } from './models';
-import { Pm2NewSpec, extractJson, pm2NewScript, pm2Script } from './remote';
+import { Pm2NewSpec, extractJson, pm2NewScript, pm2RenameScript, pm2Script } from './remote';
 import { NotifyService } from './notify.service';
 import { StoreService } from './store.service';
 
@@ -64,6 +64,21 @@ export class Pm2Service {
     const r = await this.conn.run(profileId, pm2Script(this.cmd(p), verb, name, updateEnv), { timeoutMs: 120000 });
     if (r.code !== 0) throw new Error(this.tail(r.stdout + r.stderr) || `pm2 ${verb} terminó con código ${r.code}`);
     return r.stdout;
+  }
+
+  /**
+   * Cambia el nombre de un proceso en PM2 (reinicia la app) y comprueba que el cambio quedó hecho.
+   * Con `save` ejecuta también «pm2 save» para que el nombre sobreviva a un reinicio del servidor.
+   */
+  async rename(profileId: string, oldName: string, newName: string, save: boolean): Promise<void> {
+    const p = this.prof(profileId);
+    this.notify.mute(profileId, oldName); this.notify.mute(profileId, newName);   // lo hace el usuario: el vigilante no debe avisar
+    const r = await this.conn.run(profileId, pm2RenameScript(this.cmd(p), oldName, newName), { timeoutMs: 120000 });
+    this.notify.mute(profileId, newName);
+    if (r.code !== 0) throw new Error(this.tail(r.stdout + r.stderr) || `pm2 restart terminó con código ${r.code}`);
+    const groups = await this.list(profileId);
+    if (!groups.some((g) => g.name === newName)) throw new Error('PM2 no cambió el nombre (puede que su versión no admita «--name» al reiniciar). No se modificó nada en Arkpm.\n' + this.tail(r.stdout));
+    if (save) await this.save(profileId).catch(() => { /* no crítico */ });
   }
 
   /** Registra y arranca un servicio nuevo con «pm2 start». Con `save` también ejecuta «pm2 save». */
